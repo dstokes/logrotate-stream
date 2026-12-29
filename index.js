@@ -1,7 +1,7 @@
 var fs = require('fs')
   , byt = require('byt')
   , util = require('util')
-  , rotate = require('log-rotate')
+  , rotation = require('./rotation')
   , Writable = require('stream').Writable;
 
 module.exports = LogStream;
@@ -31,13 +31,15 @@ function LogStream(options) {
   });
 }
 
-LogStream.prototype._createWriteStream = function() {
+LogStream.prototype._createWriteStream = function(mode) {
   var self = this;
-  this.writer = fs.createWriteStream(this.file, { flags: 'a+' });
+  this.writer = typeof mode === 'undefined'
+    ? fs.createWriteStream(this.file, { flags: 'a+' })
+    : rotation.createWriter(this.file, mode);
   this.writer.on('error', function(err) { self.emit('error', err); });
 
-  this.writer.once('open', function() {
-    fs.stat(self.file, function(err, st) {
+  this.writer.once('open', function(fd) {
+    fs.fstat(fd, function(err, st) {
       if (err) return self.emit('error', err);
       self.writer.size = st.size;
       self.emit('ready', self.writer);
@@ -74,12 +76,16 @@ LogStream.prototype._write = function(chunk, encoding, cb) {
 
 LogStream.prototype._rotate = function() {
   var self = this;
-  // destroy the current log stream
-  this.writer.end();
-
-  rotate(this.file, this.rotateOptions, function(err, rotated) {
+  // Read the current mode in case permissions changed since the log was opened.
+  fs.fstat(this.writer.fd, function(err, st) {
     if (err) return self.emit('error', err);
-    self.emit('rotated', rotated);
-    self._createWriteStream();
+    var mode = st.mode & 0o777;
+    self.writer.once('close', function() {
+      rotation.rotate(self.file, self.rotateOptions, mode).then(function(rotated) {
+        self.emit('rotated', rotated);
+        self._createWriteStream(mode);
+      }, function(err) { self.emit('error', err); });
+    });
+    self.writer.end();
   });
 }

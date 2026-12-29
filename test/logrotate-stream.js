@@ -1,6 +1,7 @@
 var fs = require('fs')
   , test = require('tape')
   , path = require('path')
+  , zlib = require('zlib')
   , logRotate = require('../');
 
 function fileName() { return __dirname +"/test.log_"+ Math.random(); }
@@ -65,6 +66,40 @@ test('rotates based on file size option', function(t) {
   writes(s, 100, function() {
     setImmediate(function () {
       t.equals(files.length, 2, 'should have 2 files');
+      cleanup(file);
+      t.end();
+    });
+  });
+});
+
+[false, true].forEach(function(compress) {
+  var extension = compress ? '.gz' : '';
+  test('preserves permissions across ' + (compress ? 'gzip' : 'plain') + ' rotations', function(t) {
+    if (process.platform === 'win32') return t.end();
+    var file = fileName()
+      , s = logRotate({ file: file, size: 4, keep: 3, compress: compress });
+
+    s.once('ready', function() {
+      // Permissions can change while the stream is open.
+      fs.chmodSync(file, 0o640);
+      s.end('one\ntwo\ntri\nend\n');
+    });
+
+    s.on('rotated', function(rotated) {
+      t.equals(rotated, file + '.0' + extension, 'reports the new archive');
+      t.equals(fs.statSync(rotated).mode & 0o777, 0o640, 'archive inherits mode');
+    });
+
+    s.on('finish', function() {
+      t.equals(fs.statSync(file).mode & 0o777, 0o640, 'active log inherits mode');
+      t.equals(fs.readFileSync(file, 'utf8'), 'end\n', 'new log contains the final line');
+      ['tri\n', 'two\n'].forEach(function(line, i) {
+        var archive = file + '.' + i + extension
+          , data = fs.readFileSync(archive);
+        t.equals(fs.statSync(archive).mode & 0o777, 0o640, 'older archive retains mode');
+        t.equals((compress ? zlib.gunzipSync(data) : data).toString(), line, 'archive contains the expected line');
+      });
+      t.notOk(fs.existsSync(file + '.2' + extension), 'drops the oldest archive');
       cleanup(file);
       t.end();
     });

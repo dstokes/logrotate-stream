@@ -13,7 +13,6 @@
   "license": "BSD-2-Clause",
   "dependencies": {
     "byt": "~0.1.0",
-    "log-rotate": "~0.2.8",
     "yargs": "~17.6.2"
   },
   "devDependencies": {

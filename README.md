@@ -77,7 +77,12 @@ options
 =======
 
 ### file
-The file log file to write data to.
+The log file to write data to.
+
+On POSIX systems, each rotation preserves the log's current permission bits
+(for example, `0640`) on both the new log and its archive, including gzip
+archives. If the initial log doesn't exist, it is created using the process
+umask as usual.
 
 ### size
 The max file size of a log before rotation occurs. Supports `1024`, `1k`, `1m`, `1g`
